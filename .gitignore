@@ -1,0 +1,39 @@
+# Datasets (keep data/README.md tracked)
+**/data/*
+!**/data/README.md
+
+# Large model checkpoints & artifacts
+*.pt
+*.pth
+*.h5
+*.hdf5
+*.pkl
+*.joblib
+*.onnx
+*.safetensors
+*.bin
+checkpoints/
+models/
+
+# Virtual environments & caches
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.pytest_cache/
+
+# LaTeX intermediate build files
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.synctex.gz
+*.toc
+
+# OS / Editor
+.DS_Store
+Thumbs.db

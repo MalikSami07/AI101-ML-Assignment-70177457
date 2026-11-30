@@ -1,0 +1,170 @@
+\documentclass[10pt,a4paper,twocolumn]{article}
+\usepackage[a4paper,margin=1.3cm,top=1.3cm,bottom=1.35cm,columnsep=0.52cm]{geometry}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{amsmath,amssymb}
+\usepackage{fontspec}
+\usepackage{hyperref}
+
+\TeXXeTstate=1
+\newfontfamily\urdufont[Script=Arabic,Scale=0.92]{Tahoma}
+\newcommand{\ur}[1]{{\urdufont\beginR #1\endR}}
+
+\makeatletter
+\renewcommand\section{\@startsection {section}{1}{\z@}%
+  {-1.2ex \@plus -0.4ex \@minus -.2ex}{0.5ex \@plus .2ex}{\normalfont\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}%
+  {-0.9ex \@plus -0.3ex \@minus -.2ex}{0.4ex \@plus .2ex}{\normalfont\normalsize\bfseries}}
+\makeatother
+\setlength{\textfloatsep}{4pt plus 2pt minus 2pt}
+\setlength{\intextsep}{4pt plus 2pt minus 2pt}
+\setlength{\abovecaptionskip}{3pt}
+\setlength{\belowcaptionskip}{2pt}
+
+\begin{document}
+\twocolumn[{%
+  \begin{center}
+    {\footnotesize THE UNIVERSITY OF LAHORE $\bullet$ DEPARTMENT OF INTELLIGENT SYSTEMS $\bullet$ AI-101 INTRODUCTION TO ARTIFICIAL INTELLIGENCE}\par\vspace{3pt}
+    {\Large\bfseries Task C1: English-to-Urdu Neural Machine Translation}\par\vspace{3pt}
+    {\small Samiullah \textbar{} Roll No.\ 70177457 \textbar{} Section C}\par\vspace{2pt}
+    {\footnotesize Repository: \url{https://github.com/MalikSami07/AI101-ML-Assignment-70177457} \textbar{} Instructor: Dr.\ Muhammad Awais, AI Architect}
+    \vspace{4pt}
+    \hrule
+    \vspace{6pt}
+  \end{center}
+}]
+
+\section{Introduction}
+English-to-Urdu neural machine translation (NMT) requires bridging divergent word orders---English Subject--Verb--Object (SVO) versus Urdu Subject--Object--Verb (SOV)---alongside rich Urdu inflectional morphology and noisy web parallel corpora. We clean OPUS-100 (\texttt{en-ur}), train a custom Bidirectional GRU encoder--decoder with scaled Luong attention using 8k SentencePiece BPE on a 50k subset, compare greedy decoding against beam search ($k=4$), and benchmark against pretrained \texttt{Helsinki-NLP/opus-mt-en-ur} (MarianMT) on all 2,000 test pairs. Our main finding is that beam search improves our scratch model to \textbf{2.90~sacreBLEU / 15.41~chrF} (vs.\ 2.71 / 15.04 greedy), while pretrained MarianMT reaches \textbf{25.71~sacreBLEU / 44.93~chrF}.
+
+\section{Problem Statement}
+Given a source English token sequence $\mathbf{x} = (x_1, \dots, x_T)$, learn a conditional autoregressive model $p(\mathbf{y}\mid \mathbf{x}) = \prod_{t=1}^{T'} p(y_t \mid y_{<t}, \mathbf{x})$ generating an Urdu translation $\mathbf{y}$. Evaluation on the 2,000 official test sentences uses corpus \textbf{sacreBLEU}~\cite{post2018} and character-level \textbf{chrF}, under constraints of noisy subtitle/web alignments, morphological sparsity, and long-range syntactic reordering.
+
+\section{Dataset Used}
+We use OPUS-100 (\texttt{Helsinki-NLP/opus-100}, config \texttt{en-ur})~\cite{zhang2020}, containing 753,913 training, 2,000 validation, and 2,000 test pairs. Five sequential cleaning filters removed 0 empty pairs, 29,505 exact duplicates (724,408), 1,510 non-Urdu targets lacking Unicode \texttt{\textbackslash u0600--\textbackslash u06FF} (722,898), 288,649 pairs exceeding 30 words (434,249), and 3,034 pairs with length ratio $>3.0$, leaving 431,215 clean pairs. We sample \textbf{50,000} training pairs (\texttt{seed=42}) and apply the same cleaning to validation (1,363 pairs), while evaluating on all \textbf{2,000 official test pairs}.
+
+\section{Dataset Statistics}
+Table~\ref{tab:c1_stats} and Figure~\ref{fig:c1_eda} summarise sentence lengths and vocabulary coverage. On the 50k training split, word-level vocabularies reach 31,919 (English) and 19,785 (Urdu), leaving 12.08\% English and 7.35\% Urdu test tokens out-of-vocabulary under an 8k word cap. Training separate \textbf{SentencePiece BPE (8,000 merges)}~\cite{kudo2018} models strictly on the 50k training subset reduces test \texttt{<unk>} rates to \textbf{0.000\%} (EN) and \textbf{0.008\%} (UR), justifying BPE over word-capped tokenisation.
+
+\begin{table}[ht]
+\centering
+\caption{OPUS-100 (\texttt{en-ur}) split statistics and OOV rates.}
+\label{tab:c1_stats}
+\scriptsize
+\setlength{\tabcolsep}{2.8pt}
+\begin{tabular}{@{}p{3.9cm}p{4.3cm}@{}}
+\toprule
+\textbf{Property} & \textbf{Value} \\
+\midrule
+Train (raw / clean / subset) & 753,913 / 431,215 / 50,000 \\
+Val (clean) / Test (official) & 1,363 / 2,000 pairs \\
+Words (50k EN: mean/med/P95) & 13.89 / 13.0 / 26.0 \\
+Words (50k UR: mean/med/P95) & 16.08 / 15.0 / 29.0 \\
+Word vocab (50k EN / UR) & 31,919 / 19,785 types \\
+Test OOV (8k word vs.\ 8k BPE) & 12.08\%/7.35\% vs.\ 0.00\%/0.01\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\linewidth]{../../figures/c1_eda_overview.png}
+\caption{EDA: (a) cleaning funnel; (b) 50k length distribution; (c) test token OOV rate for word vs.\ SentencePiece BPE.}
+\label{fig:c1_eda}
+\end{figure}
+
+\section{Methodology}
+\subsection{Learning Setting}
+We compare two sequence-to-sequence models: (1) a custom \textbf{BiGRU + Scaled Luong Attention} encoder--decoder (4.17M parameters) trained from scratch in PyTorch, omitting leading \texttt{<s>} tokens on source inputs so attention cannot collapse onto a constant sink; and (2) pretrained \textbf{MarianMT} (\texttt{Helsinki-NLP/opus-mt-en-ur})~\cite{tiedemann2020}. For Model~1 we compare greedy decoding against beam search ($k=4$, length penalty $\alpha=0.6$).
+
+\subsection{Data Split Approach}
+All cleaning, SentencePiece BPE models, and model parameters are fitted strictly on the 50,000 training pairs (\texttt{seed=42}). Teacher-forced cross-entropy on the 1,363 validation pairs controls learning-rate decay and early stopping. Both models are evaluated once on the same 2,000 test pairs.
+
+\subsection{Parameter Settings}
+Model~1 was trained on CPU (8 threads, PyTorch 2.15) in \textbf{20.46 min} (1,227.8\,s); decoding took 5.7\,s (greedy), 238.4\,s (beam $k=4$), and 969.7\,s (MarianMT). Hyperparameters are listed in Table~\ref{tab:c1_params}.
+
+\begin{table}[ht]
+\centering
+\caption{Model architectures and training hyperparameters.}
+\label{tab:c1_params}
+\scriptsize
+\setlength{\tabcolsep}{2.8pt}
+\begin{tabular}{@{}p{2.0cm}p{5.8cm}@{}}
+\toprule
+\textbf{Component} & \textbf{Configuration} \\
+\midrule
+BiGRU Encoder & Emb.\ 128, 1-layer BiGRU $h=96$ ($\to 192$), dropout 0.25 \\
+Luong Decoder & \texttt{GRUCell}(128+192, 192), scaled dot attention ($/\sqrt{192}$) \\
+Optimisation & \texttt{AdamW} ($\text{lr}=2.5\times 10^{-3}$, wd $10^{-4}$), grad clip 1.0 \\
+Schedule & Batch 256, 5 epochs, TF $0.90\to 0.70$, Plateau $\times 0.5$ \\
+MarianMT (M2) & Pretrained \texttt{opus-mt-en-ur}, beam=4, \texttt{max\_new\_tokens}=80 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Results and Analysis}
+\subsection{Results}
+Table~\ref{tab:c1_results} reports corpus sacreBLEU and chrF on the 2,000 test pairs, and Figure~\ref{fig:c1_res} shows the smooth loss descent (Val PPL $513.8 \to 114.0$), BLEU by source-length bucket, and non-trivial attention alignments across source tokens in two test sentences.
+
+\begin{table}[ht]
+\centering
+\caption{Test-set results on 2,000 OPUS-100 pairs (\textbf{best} overall).}
+\label{tab:c1_results}
+\scriptsize
+\setlength{\tabcolsep}{2.4pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Model / Decoding} & \textbf{BLEU} & \textbf{chrF} & \textbf{Words} & \textbf{Rep-2g} \\
+\midrule
+M1: BiGRU + Luong (Greedy) & 2.71 & 15.04 & 18.29 & 61.80\% \\
+M1: BiGRU + Luong (Beam $k=4$) & 2.90 & 15.41 & 15.62 & 53.20\% \\
+\textbf{M2: MarianMT (opus-mt-en-ur)} & \textbf{25.71} & \textbf{44.93} & 22.20 & \textbf{20.40\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\linewidth]{../../figures/c1_results_diagnostics.png}
+\caption{(a) Train/val loss; (b) BLEU by source length; (c--d) Luong attention maps on test sentences 220 and 310.}
+\label{fig:c1_res}
+\end{figure}
+
+\subsection{Analysis}
+\textbf{Gap vs.\ MarianMT and contamination:} Pretrained MarianMT outperforms our 5-epoch BiGRU by $+22.81$ sacreBLEU ($+29.52$ chrF) due to its 6-layer Transformer capacity, full OPUS pretraining scale, and clear \textbf{OPUS overlap/contamination}: on test items [77], [310] (``Reverse the list order''), and [450] (Table~\ref{tab:c1_examples}; 10 full examples in \texttt{C1\_notebook.ipynb}), MarianMT reproduces the reference translations nearly verbatim, whereas Model~1 only captures partial lexical anchors (e.g.\ \ur{اے ایمان والو!} in [77] and \ur{کہا ... کیا تم} in [620]). Note also noisy reference misalignment in OPUS-100 itself (e.g.\ item [5] Peshawar school text paired with an unrelated Urdu subtitle).
+
+\textbf{Dominant errors:} Model~1 suffers primarily from \textbf{phrase repetition} (53.20\% repeated bigrams under beam search, e.g.\ \ur{اس کے بعد ...}) and \textbf{SOV word-order drift}, whereas \texttt{<unk>} errors were virtually eliminated ($<0.01\%$) by SentencePiece BPE.
+
+\textbf{Sentence length and beam search:} Model~1 peaks on medium lengths (11--15 words: 4.43 BLEU; 16--20: 18.69 chrF) and drops on 21+ words (2.34 BLEU) as the single-vector GRU bottleneck forgets distant clauses. Beam search ($k=4$) improves BLEU over greedy in \emph{every} bucket (overall $2.71\to 2.90$) and cuts repetition by 8.6 percentage points ($61.8\%\to 53.2\%$).
+
+\begin{table}[ht]
+\centering
+\caption{Selected test examples (10 full examples in notebook).}
+\label{tab:c1_examples}
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}p{2.3cm}p{2.7cm}p{2.9cm}@{}}
+\toprule
+\textbf{Source (EN)} & \textbf{Reference (UR)} & \textbf{M1 (Beam) / M2 (MarianMT)} \\
+\midrule
+{[77]} O you who believe\dots & \ur{اے ایمان والو! اپنے آپ کو\dots} & M1: \ur{اے ایمان والو! جو ایمان لائے\dots}\newline M2: \ur{اے ایمان والو! اپنے آپ کو\dots} \\
+{[310]} Reverse the list order & \ur{فہرست کی ترتیب عکسی کریں} & M1: \ur{یو کے پاس.}\newline M2: \ur{فہرست کی ترتیب عکسی کریں} \\
+{[620]} He said: `Will you look down?' & \ur{اب کیا آپ لوگ دیکھنا چاہتے ہیں\dots} & M1: \ur{کہا نے کہا کہ کیا تم سچے ہو}\newline M2: \ur{پھر وہ (جنّتی) کہے گا: کیا تم\dots} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Conclusion}
+Training a BiGRU with scaled Luong attention and 8k SentencePiece BPE on 50k OPUS-100 pairs eliminated OOV failures and yielded meaningful token alignments, with beam search ($k=4$) lifting sacreBLEU to 2.90 and reducing repetition relative to greedy decoding. Pretrained MarianMT achieved 25.71 sacreBLEU, aided by Transformer depth and OPUS domain overlap; scaling to a multi-layer Transformer with coverage penalties over the full cleaned corpus is the clearest next step.
+
+\section*{AI Use Disclosure}
+I used Gemini 4 Hydrogen (via Antigravity IDE) for PyTorch seq2seq boilerplate, plotting/XeLaTeX formatting, and prose editing. The following parts were generated or substantially assisted by AI: PyTorch module definitions in \texttt{C1\_notebook.ipynb} and XeLaTeX layout of this report. I verified all content by executing the notebook on the OPUS-100 dataset, diagnosing an initial attention-sink issue via loss/attention plots, and confirming every metric and Urdu example against notebook outputs. All experiments, results, and analysis in this report were produced and checked by me, and I take full responsibility for this work.
+
+\begin{thebibliography}{9}
+\bibitem{zhang2020} B.\ Zhang, P.\ Williams, I.\ Titov, and R.\ Sennrich, ``Improving massively multilingual NMT,'' \textit{ACL}, 2020.
+\bibitem{kudo2018} T.\ Kudo and J.\ Richardson, ``SentencePiece,'' \textit{EMNLP}, 2018.
+\bibitem{post2018} M.\ Post, ``A call for clarity in reporting BLEU scores,'' \textit{WMT}, 2018.
+\bibitem{tiedemann2020} J.\ Tiedemann and S.\ Thottingal, ``OPUS-MT --- Building open translation services,'' \textit{EAMT}, 2020.
+\end{thebibliography}
+
+\end{document}

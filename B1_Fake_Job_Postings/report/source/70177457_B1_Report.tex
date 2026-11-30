@@ -1,0 +1,166 @@
+\documentclass[10pt,a4paper,twocolumn]{article}
+\usepackage[a4paper,margin=1.35cm,top=1.35cm,bottom=1.4cm,columnsep=0.55cm]{geometry}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{amsmath,amssymb}
+\usepackage{hyperref}
+
+\makeatletter
+\renewcommand\section{\@startsection {section}{1}{\z@}%
+  {-1.3ex \@plus -0.4ex \@minus -.2ex}{0.6ex \@plus .2ex}{\normalfont\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}%
+  {-1.0ex \@plus -0.3ex \@minus -.2ex}{0.4ex \@plus .2ex}{\normalfont\normalsize\bfseries}}
+\makeatother
+\setlength{\textfloatsep}{5pt plus 2pt minus 2pt}
+\setlength{\intextsep}{5pt plus 2pt minus 2pt}
+\setlength{\abovecaptionskip}{3pt}
+\setlength{\belowcaptionskip}{2pt}
+
+\begin{document}
+\twocolumn[{%
+  \begin{center}
+    {\footnotesize THE UNIVERSITY OF LAHORE $\bullet$ DEPARTMENT OF INTELLIGENT SYSTEMS $\bullet$ AI-101 INTRODUCTION TO ARTIFICIAL INTELLIGENCE}\par\vspace{3pt}
+    {\Large\bfseries Task B1: Detecting Fraudulent Job Postings}\par\vspace{3pt}
+    {\small Samiullah \textbar{} Roll No.\ 70177457 \textbar{} Section C}\par\vspace{2pt}
+    {\footnotesize Repository: \url{https://github.com/MalikSami07/AI101-ML-Assignment-70177457} \textbar{} Instructor: Dr.\ Muhammad Awais, AI Architect}
+    \vspace{4pt}
+    \hrule
+    \vspace{6pt}
+  \end{center}
+}]
+
+\section{Introduction}
+Fraudulent job advertisements deceive applicants into disclosing sensitive identity or banking details while eroding trust in online hiring marketplaces. Because fewer than 5\% of postings are fraudulent and listings mix structured metadata with lengthy free-text descriptions, effective detection must fuse both modalities under severe class imbalance. We build leak-free \texttt{ColumnTransformer} pipelines comparing Logistic Regression, Linear SVM, Random Forest, and LightGBM on the EMSCAD dataset. Our main finding is that a balanced Linear SVM combining structured and TF-IDF text features achieves \textbf{0.941~PR-AUC} and \textbf{0.879~fraud~F1} (0.994~ROC-AUC), beating text-only by $+0.053$ F1 and structured-only by $+0.358$ F1.
+
+\section{Problem Statement}
+Given a job advertisement $\mathbf{x} = (\mathbf{x}_{\text{struct}}, \mathbf{x}_{\text{text}})$ containing binary flags, categorical fields, missingness/length statistics, and concatenated free text, learn $f: \mathbf{x} \mapsto y \in \{0, 1\}$ where $y=1$ denotes fraud. Because real listings make up 95.16\% of the data, raw accuracy is misleading; success is evaluated by \textbf{fraud-class F1}, \textbf{PR-AUC}, and \textbf{ROC-AUC}, with decision thresholds calibrated strictly on a held-out validation split.
+
+\section{Dataset Used}
+We use the Employment Scam Aegean Dataset (EMSCAD)~\cite{vidros2017}, accessed via Kaggle (\url{https://www.kaggle.com/datasets/shivamb/real-or-fake-fake-jobposting-prediction}) and the identical Hugging Face mirror (\texttt{victor/real-or-fake-fake-jobposting-prediction}). The raw table has 17,880 postings across 18 columns (ID \texttt{job\_id}, 16 inputs, and \texttt{fraudulent}: 866 fraud, 4.84\%). Removing \textbf{281 exact duplicate postings} (ignoring \texttt{job\_id}) prevents train-test leakage and leaves \textbf{17,599 unique postings} (856 fraud, 4.86\%). Text fields (\texttt{title}, \texttt{company\_profile}, \texttt{description}, \texttt{requirements}, \texttt{benefits}) are stripped of HTML tags, normalised for URLs/whitespace, and concatenated.
+
+\section{Dataset Statistics}
+Table~\ref{tab:b1_stats} and Figure~\ref{fig:b1_eda} summarise the dataset. Missingness is informative: \texttt{salary\_range} is missing in 83.94\% of rows and \texttt{company\_profile} in 18.65\%. Postings without a company logo have a \textbf{15.84\%} fraud rate versus \textbf{2.02\%} with a logo, while part-time ads exhibit a 9.46\% fraud rate versus 4.26\% for full-time ads. Fraudulent listings are also markedly shorter (median 229 vs.\ 355 words).
+
+\begin{table}[ht]
+\centering
+\caption{EMSCAD dataset statistics (after de-duplication).}
+\label{tab:b1_stats}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Property} & \textbf{Value} \\
+\midrule
+Postings (raw / clean) & 17,880 / 17,599 \\
+Features (num.\ \& ind.\ / cat.\ / text) & 19 / 6 / 5 merged fields \\
+Class balance (Real / Fraud) & 16,743 (95.14\%) / 856 (4.86\%) \\
+Word count median (Real / Fraud) & 355 / 229 words \\
+Max column missingness & \texttt{salary\_range} (83.94\%) \\
+Train / Val / Test (70/15/15) & 12,319 / 2,640 / 2,640 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\linewidth]{../../figures/b1_eda_overview.png}
+\caption{EDA: (a) missingness per column; (b) log word count by class; (c) fraud rate by logo presence; (d) fraud rate by employment type.}
+\label{fig:b1_eda}
+\end{figure}
+
+\section{Methodology}
+\subsection{Learning Setting}
+This is an imbalanced supervised binary classification task comparing Logistic Regression (unweighted and balanced), Linear SVM (\texttt{LinearSVC}), Random Forest, and LightGBM~\cite{ke2017}. Our \texttt{ColumnTransformer}~\cite{sklearn} combines: (i) 19 numeric features (3 binary flags, 13 missingness indicators, 3 length counts) with median imputation and \texttt{StandardScaler}; (ii) 6 categorical columns with \texttt{OneHotEncoder(max\_categories=15)}; and (iii) 20,000 sublinear uni-/bi-gram TF-IDF features (\texttt{min\_df=3}, English stop-words removed).
+
+\subsection{Data Split Approach}
+We use a stratified 70/15/15 train/validation/test split (\texttt{random\_state=42}; train 12,319, val 2,640, test 2,640). All imputers, scalers, encoders, and TF-IDF vocabularies are fitted on the training split only, yielding 20,092 combined features. Class weights (\texttt{balanced}) counter the 19.6:1 skew, hyperparameters are selected by validation PR-AUC, and decision thresholds are chosen to maximise validation fraud F1 before a single test evaluation.
+
+\subsection{Parameter Settings}
+Table~\ref{tab:b1_params} lists the hyperparameter search spaces, selected values, and validation-tuned thresholds.
+
+\begin{table}[ht]
+\centering
+\caption{Validation hyperparameter search spaces and thresholds.}
+\label{tab:b1_params}
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}p{2.2cm}p{3.0cm}p{2.9cm}@{}}
+\toprule
+\textbf{Model} & \textbf{Search space} & \textbf{Selected (Thr.)} \\
+\midrule
+LogReg (Unw.) & $C=2.0$ (baseline) & $C=2.0$ ($0.282$) \\
+LogReg (Bal.) & $C\in\{0.2,1,2,5,10\}$ & $C=10.0$ ($0.639$) \\
+LinearSVC (Bal.) & $C\in\{0.1,0.5,1.0,2.0\}$ & $C=0.5$ ($0.194$) \\
+Random Forest & $T\in\{150,200\}, D\in\{16,28\}$ & $T=200, D=28$ ($0.577$) \\
+LightGBM & $L\in\{31,63\}, \eta\in\{0.05,0.1\}$ & $L=31, \eta=0.1$ ($0.256$) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Results and Analysis}
+\subsection{Results}
+Table~\ref{tab:b1_results} compares all five models on the held-out test set ($n=2,640$, 128 fraud). Table~\ref{tab:b1_ablation} reports the mandatory ablation for our best PR-AUC model (\texttt{LinearSVC}, $C=0.5$), and Figure~\ref{fig:b1_res} plots PR curves, confusion matrix, ablation gains, and top log-odds indicators.
+
+\begin{table}[ht]
+\centering
+\caption{Test-set comparison (best PR-AUC / F1 in \textbf{bold}).}
+\label{tab:b1_results}
+\scriptsize
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{Model} & \textbf{Prec.} & \textbf{Rec.} & \textbf{F1} & \textbf{PR-AUC} & \textbf{ROC-AUC} \\
+\midrule
+LogReg (Unw.) & 0.864 & 0.797 & 0.829 & 0.901 & 0.988 \\
+LogReg (Bal.) & 0.899 & 0.836 & 0.866 & 0.936 & 0.993 \\
+Random Forest & 0.875 & 0.602 & 0.713 & 0.813 & 0.979 \\
+LightGBM & 0.939 & \textbf{0.844} & \textbf{0.889} & 0.937 & 0.992 \\
+LinearSVC (Bal.) & \textbf{0.946} & 0.820 & 0.879 & \textbf{0.941} & \textbf{0.994} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[ht]
+\centering
+\caption{Mandatory ablation on test set (\texttt{LinearSVC}, $C=0.5$).}
+\label{tab:b1_ablation}
+\scriptsize
+\setlength{\tabcolsep}{2.4pt}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+\textbf{Modality} & \textbf{Feat.} & \textbf{Prec.} & \textbf{Rec.} & \textbf{F1} & \textbf{PR-AUC} & \textbf{ROC-AUC} \\
+\midrule
+Structured only & 92 & 0.435 & 0.648 & 0.520 & 0.500 & 0.930 \\
+Text only & 20,000 & 0.857 & 0.797 & 0.826 & 0.912 & 0.989 \\
+\textbf{Combined} & 20,092 & \textbf{0.946} & \textbf{0.820} & \textbf{0.879} & \textbf{0.941} & \textbf{0.994} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\linewidth]{../../figures/b1_results_diagnostics.png}
+\caption{(a) Precision--Recall curves; (b) LinearSVC confusion matrix; (c) modality ablation; (d) top fraud/real coefficients.}
+\label{fig:b1_res}
+\end{figure}
+
+\subsection{Analysis}
+\textbf{Why accuracy fails:} A trivial classifier that always predicts ``real'' achieves \textbf{95.16\%} raw accuracy (95.14\% post-deduplication) with zero fraud recall. Class weighting lifted Logistic Regression PR-AUC from 0.901 to 0.936 and F1 from 0.829 to 0.866. LinearSVC reached the top PR-AUC (0.941, only 6 false positives and 23 false negatives), while LightGBM achieved slightly higher F1 (0.889) via non-linear interactions between metadata and n-grams; Random Forest lagged (0.813 PR-AUC) because depth-limited bagging struggles in 20k sparse dimensions.
+
+\textbf{Ablation findings:} Combining structured metadata and text outperformed both individual modalities: F1 rose from 0.520 (structured) and 0.826 (text) to \textbf{0.879} ($+0.053$ over text alone), while PR-AUC climbed from 0.912 to \textbf{0.941} and precision jumped by $+0.089$. Text supplies semantic scam cues, while metadata flags structural anomalies.
+
+\textbf{Predictive cues and false positives:} Positive log-odds weights (Fig.~\ref{fig:b1_res}d) highlight external application links (\texttt{using link}, \texttt{apply using}, \texttt{link}), earnings promises (\texttt{earn}, \texttt{000}), low-barrier titles (\texttt{high school}, \texttt{csr}, \texttt{sales executive}), and known scam entities (\texttt{accion}, \texttt{aptitude staffing}), whereas longer word counts (\texttt{word\_count}), \texttt{industry\_Internet}, and \texttt{country\_GR} signal legitimate ads. Inspecting the test set's 6 false positives confirms a clear pattern: legitimate posts such as \textit{``Tankage''} (score 0.687, Oil \& Energy, 87 words), \textit{``Teaching Assistant''} (0.552, 29 words), \textit{``Human Resources''} (0.449), and \textit{``Hiring for all FOH and BOH Positions!''} (0.415, 76 words) all have \texttt{has\_company\_logo=0} and \texttt{missing\_company\_profile=1}, causing the model to penalise sparse, logo-free postings from genuine small employers.
+
+\section{Conclusion}
+Fusing 92 structured indicators with 20k TF-IDF n-grams in a balanced LinearSVC achieved 0.941 PR-AUC and 0.879 fraud F1, outperforming both single-modality ablations. Next, calibrating LightGBM ensembles with dense pretrained sentence embeddings could reduce false positives on brief but legitimate listings.
+
+\section*{AI Use Disclosure}
+I used Gemini 4 Hydrogen (via Antigravity IDE) for boilerplate \texttt{ColumnTransformer} pipeline setup, plotting scripts, LaTeX formatting, and editing prose clarity. The following parts were generated or substantially assisted by AI: Python cells in \texttt{B1\_notebook.ipynb} and LaTeX layout of this report. I verified all content by executing the entire notebook on the EMSCAD dataset, checking every table, curve, and false-positive printout against the notebook outputs. All experiments, results, and analysis in this report were produced and checked by me, and I take full responsibility for this work.
+
+\begin{thebibliography}{9}
+\bibitem{vidros2017} S.\ Vidros, C.\ Kolias, G.\ Kambourakis, and L.\ Akoglu, ``Automatic detection of online recruitment frauds,'' \textit{Future Internet}, vol.\ 9, no.\ 1, p.\ 6, 2017.
+\bibitem{sklearn} F.\ Pedregosa \textit{et al.}, ``Scikit-learn: Machine learning in Python,'' \textit{JMLR}, vol.\ 12, pp.\ 2825--2830, 2011.
+\bibitem{ke2017} G.\ Ke \textit{et al.}, ``LightGBM: A highly efficient gradient boosting decision tree,'' \textit{NeurIPS}, 2017.
+\end{thebibliography}
+
+\end{document}
